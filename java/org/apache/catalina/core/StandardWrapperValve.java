@@ -316,7 +316,10 @@ final class StandardWrapperValve extends ValveBase {
     private void exception(Request request, Response response,
                            Throwable exception) {
         request.setAttribute(RequestDispatcher.ERROR_EXCEPTION, exception);
-        response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        // Preserve an error status (e.g. 400 set on a request body read failure)
+        if (response.getStatus() < HttpServletResponse.SC_BAD_REQUEST) {
+            response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        }
         response.setError();
     }
 

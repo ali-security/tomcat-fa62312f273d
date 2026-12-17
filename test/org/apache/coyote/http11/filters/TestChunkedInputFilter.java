@@ -201,6 +201,73 @@ public class TestChunkedInputFilter extends TomcatBaseTest {
 
 
     @Test
+    public void testTrailingHeaderNameNonToken() throws Exception {
+        doTestInvalidTrailingHeader("x-tra iler: Test" + SimpleHttpClient.CRLF);
+    }
+
+
+    @Test
+    public void testTrailingHeaderValueControlChar() throws Exception {
+        doTestInvalidTrailingHeader("x-trailer: Te\u0001st" + SimpleHttpClient.CRLF);
+    }
+
+
+    private void doTestInvalidTrailingHeader(String trailer) throws Exception {
+        // Setup Tomcat instance
+        Tomcat tomcat = getTomcatInstance();
+
+        // No file system docBase required
+        Context ctx = tomcat.addContext("", null);
+
+        // Allow the trailer so only the invalid characters cause rejection
+        Assert.assertTrue(tomcat.getConnector().setProperty("allowedTrailerHeaders", "x-trailer"));
+
+        EchoHeaderServlet servlet = new EchoHeaderServlet(false);
+        Tomcat.addServlet(ctx, "servlet", servlet);
+        ctx.addServletMappingDecoded("/", "servlet");
+
+        tomcat.start();
+
+        String[] request = new String[]{
+            "POST /echo-params.jsp HTTP/1.1" + SimpleHttpClient.CRLF +
+            "Host: any" + SimpleHttpClient.CRLF +
+            "Transfer-encoding: chunked" + SimpleHttpClient.CRLF +
+            "Content-Type: application/x-www-form-urlencoded" +
+                    SimpleHttpClient.CRLF +
+            "Connection: close" + SimpleHttpClient.CRLF +
+            SimpleHttpClient.CRLF +
+            "3" + SimpleHttpClient.CRLF +
+            "a=0" + SimpleHttpClient.CRLF +
+            "4" + SimpleHttpClient.CRLF +
+            "&b=1" + SimpleHttpClient.CRLF +
+            "0" + SimpleHttpClient.CRLF +
+            trailer +
+            SimpleHttpClient.CRLF };
+
+        TrailerClient client =
+                new TrailerClient(tomcat.getConnector().getLocalPort());
+        client.setRequest(request);
+
+        client.connect();
+        Exception processException = null;
+        try {
+            client.processRequest();
+        } catch (Exception e) {
+            // Socket was probably closed before client had a chance to read
+            // response
+            processException = e;
+        }
+
+        if (processException == null) {
+            Assert.assertTrue(client.getResponseLine(), client.isResponse500());
+        } else {
+            // Use fall-back for checking the error occurred
+            Assert.assertTrue(servlet.getExceptionDuringRead());
+        }
+    }
+
+
+    @Test
     public void testExtensionSizeLimitOneBelow() throws Exception {
         doTestExtensionSizeLimit(EXT_SIZE_LIMIT - 1, true);
     }

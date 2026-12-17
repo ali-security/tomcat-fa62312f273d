@@ -17,6 +17,7 @@
 package org.apache.coyote.http2;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -64,6 +65,50 @@ public class TestHttp2Limits extends Http2TestBase {
                 Assert.fail("Unexpected output: " + output.getTrace());
             }
             Thread.sleep(100);
+        }
+
+        // Test failed
+        Assert.fail("Connection not closed down");
+    }
+
+
+    /*
+     * CVE-2023-44487 (HTTP/2 rapid reset). A client that repeatedly opens a
+     * stream and immediately resets it must have its connection closed by the
+     * overhead protection.
+     */
+    @Test
+    public void testResetOverheadLimits() throws Exception {
+        http2Connect();
+
+        try {
+            for (int i = 0; i < 50; i++) {
+                int streamId = 3 + 2 * i;
+                sendSimpleGetRequest(streamId);
+                sendRst(streamId, Http2Error.CANCEL.getCode());
+            }
+        } catch (IOException ioe) {
+            // Server closed connection before client finished sending. This is
+            // expected.
+        }
+
+        for (int i = 0; i < 1000; i++) {
+            output.clearTrace();
+            try {
+                parser.readFrame(true);
+            } catch (SocketTimeoutException ste) {
+                // Test failed
+                Assert.fail("Connection not closed down");
+            } catch (IOException ioe) {
+                // Server closed connection before client has a chance to read
+                // the Goaway frame. Treat this as a pass.
+                return;
+            }
+            String trace = output.getTrace();
+            if (trace.startsWith("0-Goaway-[") && trace.contains("]-[11]-[")) {
+                // Test passed
+                return;
+            }
         }
 
         // Test failed
